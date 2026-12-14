@@ -72,6 +72,7 @@ import org.videolan.vlc.media.PlayerController
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.media.PlaylistOrchestrator
 import org.videolan.vlc.media.WaitConfirmation
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.media.persistence.ResumeStatus
 import org.videolan.vlc.media.queue.PlayQueue
 import org.videolan.vlc.media.queue.QueueNavigator
@@ -253,6 +254,21 @@ class PlaybackController(
         val mw = playQueue.getMedia(playlistManager.currentIndex) ?: return
         val mediaFromMl = medialibrary.getMedia(mw.uri)
         if (mediaFromMl != null) mw.time = mediaFromMl.time
+
+        // Media opened from another app (e.g. Telegram) is not in the
+        // medialibrary and plays through a temporary fd:// uri, so its
+        // resume position lives in the external store. Restore it here so
+        // every entry path (not just the video player activity) resumes,
+        // and register the identity so the position can be saved later.
+        if (mw.time <= 0L && (mw.uri.scheme == "content" || mw.uri.scheme == "file")) {
+            withContext(Dispatchers.IO) {
+                ExternalResumeStore.identityFor(ctx, mw.uri)?.let { identity ->
+                    ExternalResumeStore.register(mw.uri.toString(), identity)
+                    val savedPosition = ExternalResumeStore.getPosition(identity)
+                    if (savedPosition > 0L) mw.time = savedPosition
+                }
+            }
+        }
 
         val isInCustomPiP: Boolean = service.isInPiPMode.value ?: false
         if (mw.type == MediaWrapper.TYPE_VIDEO && !isAppStarted() && !isInCustomPiP) playlistManager.videoBackground = true

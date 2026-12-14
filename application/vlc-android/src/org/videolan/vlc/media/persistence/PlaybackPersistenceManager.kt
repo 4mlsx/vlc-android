@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.videolan.medialibrary.MLServiceLocator
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
+import org.videolan.resources.AppContextProvider
 import org.videolan.resources.PLAYLIST_TYPE_AUDIO
 import org.videolan.resources.PLAYLIST_TYPE_VIDEO
 import org.videolan.resources.util.VLCCrashHandler
@@ -190,12 +191,29 @@ class PlaybackPersistenceManager(
         if (endReachedFor != null && endReachedFor == currentMedia?.uri.toString() && !end) return@outerLaunch
         val titleIdx = player.getTitleIdx()
         val mediaItem = currentMedia ?: return@outerLaunch
-        if (mediaItem.uri.scheme.isSchemeFD()) return@outerLaunch
         if (settings.getBoolean(KEY_INCOGNITO, false)) return@outerLaunch
 
         val time = player.mediaplayer.time
         val length = player.getLength()
         val canSwitchToVideo = player.canSwitchToVideo()
+
+        // Media opened from another app (e.g. Telegram) plays through a
+        // temporary fd:// uri and is not in the medialibrary, so the
+        // history-based save below never stores its position. Keep it in
+        // the dedicated external store instead, keyed by the stable
+        // identity captured when the media was opened.
+        val externalIdentity = ExternalResumeStore.identityForPlaybackUri(mediaItem.uri.toString())
+            ?: if (mediaItem.uri.scheme == "content") {
+                ExternalResumeStore.identityFor(AppContextProvider.appContext, mediaItem.uri)
+            } else null
+        if (externalIdentity != null && (time > 0L || end) &&
+            settings.getBoolean(PLAYBACK_HISTORY, true) &&
+            (mediaItem.type == MediaWrapper.TYPE_VIDEO || canSwitchToVideo || mediaItem.isPodcast)
+        ) {
+            ExternalResumeStore.savePosition(externalIdentity, time, length, end)
+        }
+
+        if (mediaItem.uri.scheme.isSchemeFD()) return@outerLaunch
 
         launch(Dispatchers.IO) innerLaunch@ {
             val media = (if (entryUrl != null) medialibrary.getMedia(entryUrl) else medialibrary.findMedia(mediaItem)) ?: return@innerLaunch

@@ -213,6 +213,7 @@ import org.videolan.vlc.interfaces.IPlaybackSettingsController
 import org.videolan.vlc.media.NO_LENGTH_PROGRESS_MAX
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.media.WaitConfirmation
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.media.persistence.ResumeStatus
 import org.videolan.vlc.repository.ExternalSubRepository
 import org.videolan.vlc.repository.SlaveRepository
@@ -2202,6 +2203,13 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 }
                 videoUri = if (translatedPath.isNotEmpty()) translatedPath.toUri() else it
             }
+            // Media opened from another app (e.g. Telegram) usually ends up
+            // playing through a temporary fd:// uri and is not in the
+            // medialibrary, so capture its stable identity from the
+            // original intent uri to save/restore its position.
+            val externalIdentity = intent.data
+                ?.takeIf { it.scheme == "content" || intent.getBooleanExtra(FROM_EXTERNAL, false) }
+                ?.let { ExternalResumeStore.identityFor(this, it) }
             if (extras != null) {
                 if (intent.hasExtra(PLAY_EXTRA_ITEM_LOCATION)) {
                     videoUri = extras.parcelable(PLAY_EXTRA_ITEM_LOCATION)
@@ -2264,6 +2272,11 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                                     settings.putSingle(VIDEO_RESUME_TIME, -1L)
                                     startTime = rTime
                             }
+                            // Resume external media (e.g. from Telegram) from
+                            // the position saved in the external store.
+                            if (startTime == 0L && externalIdentity != null) {
+                                startTime = ExternalResumeStore.getPosition(externalIdentity)
+                            }
                     }
                 }
 
@@ -2282,6 +2295,13 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 if (!continueplayback && !fromStart) {
                     if (startTime <= 0L && media.time > 0L) startTime = media.time
                     if (startTime > 0L) service.saveStartTime(startTime)
+                }
+
+                // Remember which external identity this playback belongs to
+                // so its position can be saved when it pauses or stops.
+                if (externalIdentity != null) {
+                    ExternalResumeStore.register(media.uri.toString(), externalIdentity)
+                    ExternalResumeStore.register(videoUri?.toString(), externalIdentity)
                 }
 
                 // Handle playback
