@@ -2,6 +2,9 @@ name: Build VLC (external resume fix)
 
 on:
   workflow_dispatch:
+  schedule:
+    # Weekly upstream sync: Mondays 09:00 IST (03:30 UTC)
+    - cron: '30 3 * * 1'
   push:
     branches:
       - master
@@ -25,19 +28,39 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configure git identity (needed to apply VLC patches)
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      - name: Sync with upstream VLC (scheduled runs only)
+        id: sync
+        if: github.event_name == 'schedule'
+        run: |
+          git remote add upstream https://github.com/videolan/vlc-android.git
+          git fetch upstream master
+          if git merge-base --is-ancestor upstream/master HEAD; then
+            echo "Upstream has no new commits; nothing to build."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Merging upstream/master into master (keeping the external resume fix)..."
+          git merge --no-edit upstream/master
+          git push origin HEAD:master
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
       - name: Set up JDK 21
+        if: steps.sync.outputs.changed != 'false'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Install Android SDK packages
+        if: steps.sync.outputs.changed != 'false'
         run: |
           export ANDROID_SDK="$ANDROID_HOME"
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -46,6 +69,7 @@ jobs:
           ls "$ANDROID_HOME/ndk" || true
 
       - name: Cache Gradle
+        if: steps.sync.outputs.changed != 'false'
         uses: actions/cache@v4
         with:
           path: |
@@ -56,9 +80,11 @@ jobs:
             gradle-
 
       - name: Fetch remote access web assets
+        if: steps.sync.outputs.changed != 'false'
         run: ./buildsystem/compile-remoteaccess.sh --download
 
       - name: Init build (gradle wrapper, libvlcjni and VLC sources)
+        if: steps.sync.outputs.changed != 'false'
         run: |
           export ANDROID_SDK="$ANDROID_HOME"
           export ANDROID_NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)"
@@ -79,12 +105,14 @@ jobs:
           cat gradle.properties
 
       - name: Build debug APK
+        if: steps.sync.outputs.changed != 'false'
         run: |
           export ANDROID_SDK="$ANDROID_HOME"
           export ANDROID_NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)"
           ./gradlew assembleDebug --stacktrace
 
       - name: Collect APK
+        if: steps.sync.outputs.changed != 'false'
         run: |
           mkdir -p dist
           find application -path '*outputs/apk*' -name '*.apk' -print -exec cp -v {} dist/ \;
@@ -95,12 +123,14 @@ jobs:
           ls -lh dist
 
       - name: Upload APK artifact
+        if: steps.sync.outputs.changed != 'false'
         uses: actions/upload-artifact@v4
         with:
           name: vlc-external-resume-apk
           path: dist/vlc-external-resume.apk
 
       - name: Publish GitHub Release
+        if: steps.sync.outputs.changed != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -110,5 +140,7 @@ jobs:
             --notes "Debug build of VLC for Android with a fix for resuming videos opened from other apps (Telegram, WhatsApp, file managers).
 
           Videos opened from another app now remember where you stopped and continue from there next time you open the same video, instead of restarting from 0:00.
+
+          This fork syncs with upstream VLC (videolan/vlc-android) weekly and publishes a new build when upstream changes.
 
           Installs side by side with the official VLC app (package org.videolan.vlc.debug), so your existing VLC and its settings stay untouched. Set this app as the default player for videos from Telegram to use the fix."
