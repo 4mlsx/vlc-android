@@ -368,7 +368,7 @@ class StartActivity : FragmentActivity() {
     /**
      * Providers label videos with a container type (application/x-matroska...) or with nothing that says
      * so. Played as what the intent says, such a content would be an audio and follow the audio resume
-     * settings: it is a video, like a video/* one, when its type or its file name says so.
+     * settings: it is a video, like a video-typed one, when its type or its file name says so.
      */
     private suspend fun isVideoContent(intent: Intent): Boolean {
         val data = intent.data ?: return false
