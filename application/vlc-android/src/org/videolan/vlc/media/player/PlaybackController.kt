@@ -57,6 +57,7 @@ import org.videolan.tools.AppScope
 import org.videolan.tools.DAV1D_THREAD_NUMBER
 import org.videolan.tools.HTTP_USER_AGENT
 import org.videolan.tools.KEY_AUDIO_FORCE_OPEN_PLAYER
+import org.videolan.tools.PLAYBACK_HISTORY
 import org.videolan.tools.Settings
 import org.videolan.tools.isAppStarted
 import org.videolan.tools.putSingle
@@ -78,6 +79,7 @@ import org.videolan.vlc.media.queue.PlayQueue
 import org.videolan.vlc.media.queue.QueueNavigator
 import org.videolan.vlc.util.FileUtils
 import org.videolan.vlc.util.FontCache
+import org.videolan.vlc.util.isSchemeFD
 import org.videolan.vlc.util.setResumeProgram
 import org.videolan.vlc.util.updateNextProgramAfterThumbnailGeneration
 
@@ -255,21 +257,6 @@ class PlaybackController(
         val mediaFromMl = medialibrary.getMedia(mw.uri)
         if (mediaFromMl != null) mw.time = mediaFromMl.time
 
-        // Media opened from another app (e.g. Telegram) is not in the
-        // medialibrary and plays through a temporary fd:// uri, so its
-        // resume position lives in the external store. Restore it here so
-        // every entry path (not just the video player activity) resumes,
-        // and register the identity so the position can be saved later.
-        if (mw.time <= 0L && (mw.uri.scheme == "content" || mw.uri.scheme == "file")) {
-            withContext(Dispatchers.IO) {
-                ExternalResumeStore.identityFor(ctx, mw.uri)?.let { identity ->
-                    ExternalResumeStore.register(mw.uri.toString(), identity)
-                    val savedPosition = ExternalResumeStore.getPosition(identity)
-                    if (savedPosition > 0L) mw.time = savedPosition
-                }
-            }
-        }
-
         val isInCustomPiP: Boolean = service.isInPiPMode.value ?: false
         if (mw.type == MediaWrapper.TYPE_VIDEO && !isAppStarted() && !isInCustomPiP) playlistManager.videoBackground = true
         val isVideoPlaying = mw.type == MediaWrapper.TYPE_VIDEO && player.isVideoPlaying()
@@ -279,7 +266,12 @@ class PlaybackController(
         if (playlistManager.isBenchmark) mw.addFlags(MediaWrapper.MEDIA_BENCHMARK)
         playlistManager.parsed = false
         player.switchToVideo = false
-        if (mw.uri.scheme == "content") withContext(Dispatchers.IO) { MediaUtils.retrieveMediaTitle(mw) }
+        // A media shared by another app (content://, or the fd:// made from it) is not in the medialibrary, which
+        // is what remembers positions: ExternalResumeStore does, under what the provider says the file is
+        val external = mw.uri.scheme == "content" || mw.uri.scheme.isSchemeFD()
+        val identity: String? = if (external) withContext(Dispatchers.IO) {
+            if (mw.uri.scheme == "content") MediaUtils.retrieveMediaTitle(mw) else ExternalResumeStore.identityForFd(mw.uri)
+        } else null
 
         if (mw.type != MediaWrapper.TYPE_VIDEO || isVideoPlaying || player.hasRenderer || mw.hasFlag(MediaWrapper.MEDIA_FORCE_AUDIO)) {
             var uri = withContext(Dispatchers.IO) { FileUtils.getUri(mw.uri) }
@@ -292,6 +284,11 @@ class PlaybackController(
             }
             val title = mw.getMetaLong(MediaWrapper.META_TITLE)
             if (title > 0) uri = "$uri#$title".toUri()
+
+            // Resume through savedTime, which getStartTime() reads and resets. A position given by the caller
+            // is already in there and wins; mw.time is left alone, it would beat both.
+            if (identity != null && playlistManager.savedTime <= 0L && settings.getBoolean(PLAYBACK_HISTORY, true))
+                playlistManager.savedTime = ExternalResumeStore.getPosition(identity)
 
             val start: Long
             if (isVideoPlaying) {
@@ -337,6 +334,8 @@ class PlaybackController(
             }
             media.setEventListener(eventHandler)
             player.startPlayback(media, eventHandler, start)
+            // From now on, saveMediaMeta() saves this item's position under this identity (and no other item's)
+            if (external) ExternalResumeStore.activate(mw, identity)
             player.setSlaves(media, mw)
             if (browserAudioActive) player.setVolume(0)
             playlistManager.newMedia = true

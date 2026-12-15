@@ -61,6 +61,7 @@ import org.videolan.vlc.interfaces.IHistory
 import org.videolan.vlc.interfaces.IRefreshable
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.media.PlaylistManager
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.util.DialogDelegate
 import org.videolan.vlc.util.IDialogManager
 import org.videolan.vlc.util.launchWhenStarted
@@ -229,6 +230,7 @@ class MoreFragment : BaseFragment(), IRefreshable, IHistory, IDialogManager,
     override fun clearHistory() {
         viewModel.clearHistory()
         Medialibrary.getInstance().clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
+        ExternalResumeStore.clear()
     }
 
     override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {

@@ -30,6 +30,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -40,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.util.AndroidUtil
+import org.videolan.libvlc.util.Extensions
 import org.videolan.medialibrary.MLServiceLocator
 import org.videolan.resources.ACTION_PLAY_FROM_SEARCH
 import org.videolan.resources.ACTION_SEARCH_GMS
@@ -171,6 +173,11 @@ class StartActivity : FragmentActivity() {
                     })
                 } else {
                     lifecycleScope.launch {
+                        val viewIntent = Intent(Intent.ACTION_VIEW, rawUri).apply { setDataAndType(rawUri, mimeType) }
+                        if (isVideoContent(viewIntent)) {
+                            startPlaybackFromApp(viewIntent)
+                            return@launch
+                        }
                         val uri = withContext(Dispatchers.IO) { FileUtils.getUri(rawUri) } ?: rawUri
                         var media = getFromMl { getMedia(uri) }
                         if (media == null)
@@ -339,7 +346,7 @@ class StartActivity : FragmentActivity() {
         // If not should check for permission, and ask them if we don't have them
         if ((intent.data != null && intent.data!!.scheme == "content" && FileUtils.getUri(intent.data) != null)
             || (Permissions.canReadStorage(applicationContext) || getStoragePermission())) when {
-            intent.type?.startsWith("video") == true -> try {
+            intent.type?.startsWith("video") == true || isVideoContent(intent) -> try {
                 startActivityForResult(intent.setClass(this@StartActivity, VideoPlayerActivity::class.java).apply { putExtra(VideoPlayerActivity.FROM_EXTERNAL, true) }, PROPAGATE_RESULT, Util.getFullScreenBundle())
                 return@launch
             } catch (ex: SecurityException) {
@@ -356,6 +363,30 @@ class StartActivity : FragmentActivity() {
             }
         }
         finish()
+    }
+
+    /**
+     * Providers label videos with a container type (application/x-matroska...) or with nothing that says
+     * so. Played as what the intent says, such a content would be an audio and follow the audio resume
+     * settings: it is a video, like a video/* one, when its type or its file name says so.
+     */
+    private suspend fun isVideoContent(intent: Intent): Boolean {
+        val data = intent.data ?: return false
+        val type = intent.type
+        if (data.scheme != "content" || type?.startsWith("audio") == true) return false
+        if (data.authority == getString(R.string.tv_provider_authority) || data.authority == "skip_to") return false
+        if (type == "application/x-matroska") return true
+        return withContext(Dispatchers.IO) {
+            val name = try {
+                contentResolver.query(data, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
+                }
+            } catch (e: Exception) {
+                null
+            }
+            val dot = name?.lastIndexOf('.') ?: -1
+            name != null && dot >= 0 && Extensions.VIDEO.contains(name.substring(dot).lowercase())
+        }
     }
 
     private fun showTvUi(): Boolean {

@@ -70,6 +70,7 @@ import org.videolan.vlc.gui.helpers.restartMediaPlayer
 import org.videolan.vlc.gui.preferences.PreferenceVisibilityManager
 import org.videolan.vlc.gui.preferences.search.PreferenceItem
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.util.FeatureFlagManager
 import org.videolan.vlc.util.LocaleUtil
 import org.videolan.vlc.util.TextUtils
@@ -517,8 +518,10 @@ class SettingsViewModel @Inject constructor(
             }
             PLAYBACK_HISTORY -> {
                 settings.edit { putBoolean(key, value) }
-                if (!value) Medialibrary.getInstance().clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
-                else {
+                if (!value) {
+                    Medialibrary.getInstance().clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
+                    ExternalResumeStore.clear()
+                } else {
                     // The resume settings can't be changed while the history is enabled: they are enabled
                     settings.edit {
                         putBoolean(AUDIO_RESUME_PLAYBACK, true)

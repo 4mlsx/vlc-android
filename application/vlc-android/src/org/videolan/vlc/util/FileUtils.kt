@@ -54,6 +54,7 @@ import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.VlcMigrationHelper
 import org.videolan.vlc.media.MediaUtils
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
@@ -378,7 +379,10 @@ object FileUtils {
                 Log.e(TAG, "getFileDescriptorFromUri: Failed to get parcel file descriptor ")
                 return null
             }
-            return AndroidUtil.LocationToUri("fd://" + inputPFD.fd)
+            val fdUri = AndroidUtil.LocationToUri("fd://" + inputPFD.fd)
+            // Once only the fd is left, this is the one place that still knows which file it is
+            ExternalResumeStore.registerFd(fdUri, data)
+            return fdUri
         } catch (e: Exception) {
             Log.w(TAG, "getFileDescriptorFromUri: ${e.message}")
         }

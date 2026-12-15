@@ -65,6 +65,7 @@ import org.videolan.vlc.gui.dialogs.UpdateDialog
 import org.videolan.vlc.gui.helpers.MedialibraryUtils
 import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate.Companion.getWritePermission
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.providers.PickerType
 import org.videolan.vlc.util.AutoUpdate
 import org.videolan.vlc.util.FileUtils
@@ -220,6 +221,7 @@ class SettingsActionHandler @Inject constructor(
             dialog.show(activity.supportFragmentManager, RenameDialog::class.simpleName)
             dialog.setListener {
                 Medialibrary.getInstance().clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
+                ExternalResumeStore.clear()
                 settings.edit {
                     remove(KEY_AUDIO_LAST_PLAYLIST)
                     remove(KEY_MEDIA_LAST_PLAYLIST)

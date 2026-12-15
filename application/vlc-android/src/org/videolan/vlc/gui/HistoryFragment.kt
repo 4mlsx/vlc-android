@@ -66,6 +66,7 @@ import org.videolan.vlc.interfaces.IListEventsHandler
 import org.videolan.vlc.interfaces.IRefreshable
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.media.PlaylistManager
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.util.launchWhenStarted
 import org.videolan.vlc.util.showParentFolder
 import org.videolan.vlc.viewmodels.HistoryModel
@@ -198,6 +199,7 @@ class HistoryFragment : MediaBrowserFragment<HistoryModel>(), IRefreshable, IHis
     override fun clearHistory() {
         mediaLibrary.clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
         viewModel.clearHistory()
+        ExternalResumeStore.clear()
         Settings.getInstance(requireActivity()).edit().remove(KEY_AUDIO_LAST_PLAYLIST).remove(KEY_MEDIA_LAST_PLAYLIST).apply()
     }
 

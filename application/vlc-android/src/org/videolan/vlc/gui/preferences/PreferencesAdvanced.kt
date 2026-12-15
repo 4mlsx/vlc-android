@@ -101,6 +101,7 @@ import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate.Companion.getW
 import org.videolan.vlc.gui.helpers.restartMediaPlayer
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
 import org.videolan.vlc.isVLC4
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.providers.PickerType
 import org.videolan.vlc.util.AutoUpdate
 import org.videolan.vlc.util.FileUtils
@@ -145,6 +146,7 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
             when (reason) {
                 RESULT_VALUE_CLEAR_HISTORY -> {
                     Medialibrary.getInstance().clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
+                    ExternalResumeStore.clear()
                     Settings.getInstance(requireActivity()).edit()
                         .remove(KEY_AUDIO_LAST_PLAYLIST)
                         .remove(KEY_MEDIA_LAST_PLAYLIST)

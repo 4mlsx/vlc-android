@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import org.videolan.medialibrary.MLServiceLocator
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
-import org.videolan.resources.AppContextProvider
 import org.videolan.resources.PLAYLIST_TYPE_AUDIO
 import org.videolan.resources.PLAYLIST_TYPE_VIDEO
 import org.videolan.resources.util.VLCCrashHandler
@@ -197,22 +196,9 @@ class PlaybackPersistenceManager(
         val length = player.getLength()
         val canSwitchToVideo = player.canSwitchToVideo()
 
-        // Media opened from another app (e.g. Telegram) plays through a
-        // temporary fd:// uri and is not in the medialibrary, so the
-        // history-based save below never stores its position. Keep it in
-        // the dedicated external store instead, keyed by the stable
-        // identity captured when the media was opened.
-        val externalIdentity = ExternalResumeStore.identityForPlaybackUri(mediaItem.uri.toString())
-            ?: if (mediaItem.uri.scheme == "content") {
-                ExternalResumeStore.identityFor(AppContextProvider.appContext, mediaItem.uri)
-            } else null
-        if (externalIdentity != null && (time > 0L || end) &&
-            settings.getBoolean(PLAYBACK_HISTORY, true) &&
-            (mediaItem.type == MediaWrapper.TYPE_VIDEO || canSwitchToVideo || mediaItem.isPodcast)
-        ) {
-            ExternalResumeStore.savePosition(externalIdentity, time, length, end)
+        if (mediaItem.uri.scheme == "content" || mediaItem.uri.scheme.isSchemeFD()) {
+            saveExternalPosition(mediaItem, time, length, end, canSwitchToVideo)
         }
-
         if (mediaItem.uri.scheme.isSchemeFD()) return@outerLaunch
 
         launch(Dispatchers.IO) innerLaunch@ {
@@ -258,6 +244,23 @@ class PlaybackPersistenceManager(
             if (media.type != MediaWrapper.TYPE_VIDEO && !canSwitchToVideo && !media.isPodcast) {
                 onSkipMediaUpdateRefresh()
             }
+        }
+    }
+
+    /**
+     * Saves the position of a media shared by another app: the medialibrary has no entry to hold it.
+     * It is saved under the identity PlaybackController gave this very item when it started it. This runs
+     * on the main thread, where a provider must not be asked, and the queue may already hold the next
+     * item while the player still reports the previous one.
+     */
+    private fun saveExternalPosition(media: MediaWrapper, time: Long, length: Long, end: Boolean, canSwitchToVideo: Boolean) {
+        val identity = ExternalResumeStore.identityOfPlaying(media) ?: return
+        when {
+            // Watched to the end: forget it, whatever the media type is and whether history is on
+            end -> ExternalResumeStore.forget(identity)
+            !settings.getBoolean(PLAYBACK_HISTORY, true) -> {}
+            time > 0L && (media.type == MediaWrapper.TYPE_VIDEO || canSwitchToVideo || media.isPodcast) ->
+                ExternalResumeStore.savePosition(identity, time, length)
         }
     }
 

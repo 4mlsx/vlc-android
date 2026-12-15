@@ -45,6 +45,7 @@ import org.videolan.vlc.gui.AudioPlayerContainerActivity
 import org.videolan.vlc.gui.DialogActivity
 import org.videolan.vlc.gui.dialogs.SubtitleDownloaderDialogFragment
 import org.videolan.vlc.gui.helpers.UiTools
+import org.videolan.vlc.media.persistence.ExternalResumeStore
 import org.videolan.vlc.providers.medialibrary.FoldersProvider
 import org.videolan.vlc.providers.medialibrary.MedialibraryProvider
 import org.videolan.vlc.providers.medialibrary.VideoGroupsProvider
@@ -448,16 +449,25 @@ object MediaUtils {
         }
     }
 
-    fun retrieveMediaTitle(mw: MediaWrapper) = try {
+    /**
+     * Sets the title of a media shared by another app from its display name. Provider call: not for the main thread.
+     * @return the identity [ExternalResumeStore] remembers this media under, `null` if the provider
+     * did not give both a name and a size
+     */
+    fun retrieveMediaTitle(mw: MediaWrapper): String? = try {
         AppContextProvider.appContext.contentResolver.query(mw.uri, null, null, null, null)?.use {
             val nameIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (nameIndex > -1 && it.count > 0) {
                 it.moveToFirst()
-                if (!it.isNull(nameIndex)) mw.title = it.getString(nameIndex)
-            }
+                val name = if (it.isNull(nameIndex)) null else it.getString(nameIndex)
+                if (name != null) mw.title = name
+                val sizeIndex = it.getColumnIndex(OpenableColumns.SIZE)
+                ExternalResumeStore.identityOf(name, if (sizeIndex > -1 && !it.isNull(sizeIndex)) it.getLong(sizeIndex) else -1L)
+            } else null
         }
     } catch (e: Exception) {
         Log.e(TAG, "retrieveMediaTitle: e: $e")
+        null
     }
 
     fun deletePlaylist(playlist: Playlist) = AppScope.launch(Dispatchers.IO) { playlist.delete() }
